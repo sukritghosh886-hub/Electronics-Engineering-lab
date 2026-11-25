@@ -1,0 +1,57 @@
+experiment_name: "salient_kd_base"
+seed: 42
+
+models:
+  teacher_id: "Qwen/Qwen2.5-VL-7B-Instruct"
+  student_id: "Qwen/Qwen2.5-VL-3B-Instruct"
+  dtype: "bfloat16"
+  use_lora: true
+  lora_r: 32
+  lora_alpha: 64
+  lora_dropout: 0.05
+
+training:
+  max_steps: 2000
+  per_device_batch_size: 2
+  gradient_accumulation_steps: 8
+  learning_rate: 2.0e-5
+  warmup_ratio: 0.05
+  weight_decay: 0.01
+  max_seq_length: 2048
+  max_visual_tokens: 576
+  eval_every_steps: 250
+  output_dir: "checkpoints/base"
+
+distillation:
+  salience_rule: "hybrid"       # options: uniform | attention | perturbation | hybrid
+  attn_weight: 0.5
+  perturb_weight: 0.5
+  top_k_ratio: 0.35
+  temperature: 0.7
+  kd_temperature: 2.0
+  alpha_kd: 0.7
+  alpha_ce: 0.3
+  visual_align_beta: 0.25
+  perturbation_patch_stride: 2
+  perturbation_fill: "mean"
+
+evaluation:
+  benchmarks:
+    - name: "mmmu_pro_standard"
+      hf_id: "MMMU/MMMU_Pro"
+      subset: "standard (10 options)"
+      vision_only: false
+    - name: "mmmu_pro_vision_only"
+      hf_id: "MMMU/MMMU_Pro"
+      subset: "vision"
+      vision_only: true
+    - name: "ai2d"
+      hf_id: "lmms-lab/AI2D"
+      subset: "test"
+      vision_only: false
+    - name: "chartqa_pro"
+      hf_id: "ahmed-masry/ChartQA"
+      subset: "test_human"
+      vision_only: false
+  max_new_tokens: 512
+  do_sample: false

@@ -1,0 +1,6 @@
+{
+  "name": "SalientKD",
+  "description": "Research workbench and reproducible distillation suite for Salient-Token Knowledge Distillation in Vision-Language Models.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
