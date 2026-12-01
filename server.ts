@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import {fileURLToPath} from 'url';
 import dotenv from 'dotenv';
+import {DiagramStorageService} from './server/storage';
 
 dotenv.config();
 
@@ -12,13 +13,76 @@ const PORT = 3000;
 
 async function startServer() {
   const app = express();
-  app.use(express.json({limit: '10mb'}));
+  const storage = new DiagramStorageService(path.resolve(__dirname, '.data'));
+  app.use(express.json({limit: '12mb'}));
 
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
       hasGeminiKey: Boolean(process.env.GEMINI_API_KEY),
     });
+  });
+
+  app.get('/api/diagrams', async (_req, res) => {
+    try {
+      const result = await storage.loadDiagrams();
+      res.json(result);
+    } catch {
+      res.status(500).json({error: 'Failed to load persisted diagrams'});
+    }
+  });
+
+  app.post('/api/diagrams', async (req, res) => {
+    try {
+      const diagram = await storage.createOrReplaceDiagram(req.body);
+      res.status(201).json({diagram});
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Invalid diagram payload';
+      res.status(400).json({error: msg});
+    }
+  });
+
+  app.put('/api/diagrams/:id', async (req, res) => {
+    try {
+      const updated = await storage.updateDiagram(req.params.id, req.body);
+      if (!updated) {
+        res.status(404).json({error: 'Diagram not found'});
+        return;
+      }
+      res.json({diagram: updated});
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Invalid diagram update';
+      res.status(400).json({error: msg});
+    }
+  });
+
+  app.delete('/api/diagrams/:id', async (req, res) => {
+    try {
+      const result = await storage.deleteDiagram(req.params.id);
+      res.json(result);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Invalid diagram id';
+      res.status(400).json({error: msg});
+    }
+  });
+
+  app.get('/api/workspace', async (_req, res) => {
+    try {
+      const result = await storage.loadWorkspace();
+      res.json(result);
+    } catch {
+      res.status(500).json({error: 'Failed to load workspace configuration'});
+    }
+  });
+
+  app.put('/api/workspace', async (req, res) => {
+    try {
+      const config = await storage.saveWorkspace(req.body);
+      res.json({config});
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Invalid workspace configuration';
+      res.status(400).json({error: msg});
+    }
   });
 
   app.post('/api/probe', async (req, res) => {
@@ -44,10 +108,25 @@ async function startServer() {
     try {
       const {GoogleGenAI} = await import('@google/genai');
       const ai = new GoogleGenAI({apiKey});
-      const absImagePath =
-        typeof imagePath === 'string' && imagePath.startsWith('/src/assets/images/')
-          ? path.resolve(__dirname, imagePath.slice(1))
-          : null;
+      let absImagePath: string | null = null;
+      let imageMimeType = 'image/jpeg';
+
+      if (typeof imagePath === 'string') {
+        if (imagePath.startsWith('/src/assets/images/')) {
+          const baseDir = path.resolve(__dirname, 'src', 'assets', 'images');
+          const resolved = path.resolve(__dirname, imagePath.slice(1));
+          if (resolved.startsWith(baseDir + path.sep)) {
+            absImagePath = resolved;
+          }
+        } else if (imagePath.startsWith('/assets/aistudio/')) {
+          const baseDir = path.resolve(__dirname, 'public', 'assets', 'aistudio');
+          const resolved = path.resolve(__dirname, 'public', imagePath.slice(1));
+          if (resolved.startsWith(baseDir + path.sep)) {
+            absImagePath = resolved;
+            imageMimeType = resolved.endsWith('.png') ? 'image/png' : 'image/jpeg';
+          }
+        }
+      }
 
       const contents: Array<string | {inlineData: {mimeType: string; data: string}}> = [
         `You are acting as the Teacher VLM evaluator in a Salient-Token Knowledge Distillation experiment (${modalityMode === 'vision_only' ? 'MMMU-Pro Vision-Only setting' : 'Standard Multimodal setting'}).`,
@@ -63,7 +142,7 @@ async function startServer() {
         }
       } else if (absImagePath && fs.existsSync(absImagePath)) {
         const b64 = fs.readFileSync(absImagePath).toString('base64');
-        contents.unshift({inlineData: {mimeType: 'image/jpeg', data: b64}});
+        contents.unshift({inlineData: {mimeType: imageMimeType, data: b64}});
       }
 
       const response = await ai.models.generateContent({

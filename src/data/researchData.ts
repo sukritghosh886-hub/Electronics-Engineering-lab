@@ -1,23 +1,5 @@
-export interface VisualStimulus {
-  id: string;
-  title: string;
-  dataset: string;
-  subject: string;
-  imagePath: string;
-  questionStandard: string;
-  questionVisionOnly: string;
-  options: string[];
-  goldAnswer: string;
-  reasoningSteps: Array<{
-    step: number;
-    label: string;
-    detail: string;
-    anchorPatches: number[];
-  }>;
-  attnScores: number[];
-  perturbScores: number[];
-  roiMask: number[];
-}
+import type {VisualStimulus} from '../types/diagrams';
+export type {VisualStimulus};
 
 export interface BenchmarkResultRow {
   id: string;
@@ -167,6 +149,38 @@ const spectralPerturb = buildSpatialGrid([
   {r: 10, c: 7, sigma: 0.95, weight: 0.71},
 ], 0.02);
 
+const gpuArchAttn = buildSpatialGrid([
+  {r: 1, c: 3, sigma: 1.1, weight: 0.78}, // Host / Input Assembler
+  {r: 2, c: 8, sigma: 1.15, weight: 0.86}, // Setup / Rstr / ZCull -> Pixel Thread Issue
+  {r: 4, c: 2, sigma: 1.25, weight: 0.89}, // Left SM clusters (SP/TF/L1)
+  {r: 4, c: 8, sigma: 1.25, weight: 0.88}, // Right SM clusters (SP/TF/L1)
+  {r: 5, c: 11, sigma: 1.0, weight: 0.82}, // Thread Processor feedback
+  {r: 9, c: 5, sigma: 1.3, weight: 0.92}, // L2 / FB memory partitions
+]);
+const gpuArchPerturb = buildSpatialGrid([
+  {r: 2, c: 8, sigma: 1.05, weight: 0.91},
+  {r: 4, c: 2, sigma: 1.1, weight: 0.88},
+  {r: 4, c: 8, sigma: 1.1, weight: 0.87},
+  {r: 5, c: 11, sigma: 0.95, weight: 0.84},
+  {r: 9, c: 5, sigma: 1.15, weight: 0.95},
+], 0.02);
+
+const ttlSyncAttn = buildSpatialGrid([
+  {r: 2, c: 2, sigma: 1.2, weight: 0.88}, // U1 74LS161
+  {r: 5, c: 2, sigma: 1.2, weight: 0.84}, // U2 74LS161
+  {r: 8, c: 2, sigma: 1.2, weight: 0.82}, // U3 74LS161
+  {r: 5, c: 6, sigma: 1.25, weight: 0.76}, // 74LS04 bus & Q0-Q8
+  {r: 7, c: 8, sigma: 1.15, weight: 0.93}, // U9A 74LS30 -> 264 MR reset
+  {r: 3, c: 10, sigma: 1.15, weight: 0.95}, // U10C/U10D HSYNC latch
+  {r: 8, c: 10, sigma: 1.15, weight: 0.90}, // U10A/U10B HBLANK latch
+]);
+const ttlSyncPerturb = buildSpatialGrid([
+  {r: 2, c: 2, sigma: 1.05, weight: 0.86},
+  {r: 7, c: 8, sigma: 1.05, weight: 0.96},
+  {r: 3, c: 10, sigma: 1.05, weight: 0.97},
+  {r: 8, c: 10, sigma: 1.0, weight: 0.91},
+], 0.02);
+
 export const VISUAL_STIMULI: VisualStimulus[] = [
   {
     id: 'circuit',
@@ -311,6 +325,108 @@ export const VISUAL_STIMULI: VisualStimulus[] = [
     attnScores: spectralAttn.scores,
     perturbScores: spectralPerturb.scores,
     roiMask: spectralPerturb.roi,
+  },
+  {
+    id: 'gpu_sm_arch',
+    title: 'GPU Streaming Multiprocessor Architecture',
+    dataset: 'MMMU-Pro · Computer Architecture',
+    subject: 'GPU Architecture',
+    description:
+      'Parallel graphics & compute GPU pipeline showing Host front-end, thread issue units, 8 SM processor clusters (SP/TF/L1), crossbar interconnect, and 6 L2/FB memory partitions.',
+    connections:
+      'Host → Input Assembler → Vtx/Geom/Pixel Thread Issue → 8×(SP, TF, L1) ↔ 6×(L2, FB) + Thread Processor loop',
+    imagePath: '/assets/aistudio/IMG_66f52790-8d99-4676-a588-ce37ab4e1c2b_455ed2fc.png',
+    questionStandard:
+      'In the GPU streaming multiprocessor architecture diagram, how many parallel L1-backed processor clusters (containing SP and TF units) connect across the crossbar to the L2/FB memory partitions, and which front-end stage feeds Pixel Thread Issue?',
+    questionVisionOnly:
+      '[Vision-Only Protocol] Count the green SP/TF/L1 clusters, bottom L2/FB partitions, and trace the Pixel Thread Issue pipeline directly from visual patches.',
+    options: [
+      '4 clusters / 4 L2-FB / Input Assembler',
+      '6 clusters / 4 L2-FB / Geom Thread Issue',
+      '6 clusters / 6 L2-FB / Thread Processor',
+      '8 clusters / 4 L2-FB / Host',
+      '8 clusters / 6 L2-FB / Setup-Rstr-ZCull',
+      '8 clusters / 8 L2-FB / Vtx Thread Issue',
+      '10 clusters / 6 L2-FB / Setup-Rstr-ZCull',
+      '12 clusters / 6 L2-FB / Input Assembler',
+      '16 clusters / 8 L2-FB / Pixel Shader',
+      '8 clusters / 6 L2-FB / Input Assembler',
+    ],
+    goldAnswer: 'E (8 clusters / 6 L2-FB / Setup-Rstr-ZCull)',
+    reasoningSteps: [
+      {
+        step: 1,
+        label: 'Trace Front-End Issue Stages',
+        detail: 'Verify Setup / Rstr / ZCull drives Pixel Thread Issue while Input Assembler feeds Vtx Thread Issue.',
+        anchorPatches: [15, 32],
+      },
+      {
+        step: 2,
+        label: 'Count Parallel SM Clusters & Thread Processor',
+        detail: 'Count 8 identical SP/TF/L1 processor columns linked to the right-side Thread Processor feedback loop.',
+        anchorPatches: [50, 56, 71],
+      },
+      {
+        step: 3,
+        label: 'Count Downstream L2 & Frame Buffer Partitions',
+        detail: 'Identify 6 independent memory partition rows (blue array + L2 + FB) below the crossbar (Option E).',
+        anchorPatches: [113],
+      },
+    ],
+    attnScores: gpuArchAttn.scores,
+    perturbScores: gpuArchPerturb.scores,
+    roiMask: gpuArchPerturb.roi,
+  },
+  {
+    id: 'ttl_sync_gen',
+    title: 'TTL Video Horizontal Sync & Blank Generator',
+    dataset: 'MMMU-Pro · Digital Logic',
+    subject: 'Sequential Digital Circuits',
+    description:
+      '9-bit synchronous counter and combinational decoder generating horizontal sync (HSYNC), /HBLANK, and terminal count 264 reset using 74LS161, 74LS04, 74LS30, and 74LS00 gates.',
+    connections:
+      'CLK → U1/U2/U3 (74LS161 cascade) → U4/U5 (74LS04 bus) → U6A–U9A (74LS30) → U10A–U10D (74LS00 SR latches)',
+    imagePath: '/assets/aistudio/IMG_b8b6d7a3-f5cc-40ca-8ad9-083b467ceecb_99ea54d7.png',
+    questionStandard:
+      'In the TTL horizontal video timing schematic, which 8-input NAND decoder (74LS30) drives net 264 to synchronously clear the MR inputs of counters U1–U3, and which 74LS00 latch pair outputs HSYNC?',
+    questionVisionOnly:
+      '[Vision-Only Protocol] Trace the 74LS30 outputs and 74LS00 cross-coupled NAND latches directly from schematic labels.',
+    options: [
+      'U6A drives 264 / U10A–U10B outputs HSYNC',
+      'U7A drives 264 / U10C–U10D outputs HSYNC',
+      'U8A drives 264 / U10A–U10B outputs HSYNC',
+      'U9A drives 264 / U10C–U10D outputs HSYNC',
+      'U9A drives 264 / U10A–U10B outputs HSYNC',
+      'U6A drives 264 / U10C–U10D outputs HSYNC',
+      'U7A drives 264 / U10A–U10B outputs HSYNC',
+      'U8A drives 264 / U10C–U10D outputs HSYNC',
+      'U4A drives 264 / U10C–U10D outputs HSYNC',
+      'U5D drives 264 / U10A–U10B outputs HSYNC',
+    ],
+    goldAnswer: 'D (U9A drives 264 / U10C–U10D outputs HSYNC)',
+    reasoningSteps: [
+      {
+        step: 1,
+        label: 'Inspect Cascaded 74LS161 Counter Chain',
+        detail: 'Verify U1, U2, and U3 share CLK (CP pin 2) and active-low master reset MR (pin 1) tied to net 264.',
+        anchorPatches: [26, 62, 98],
+      },
+      {
+        step: 2,
+        label: 'Locate 74LS30 Reset Decoder (U9A)',
+        detail: 'Trace bottom 74LS30 gate U9A pin 8 feeding both net 264 reset and U10A pin 1.',
+        anchorPatches: [92],
+      },
+      {
+        step: 3,
+        label: 'Verify Cross-Coupled 74LS00 HSYNC Latch',
+        detail: 'Confirm upper SR latch U10C/U10D receives U7A/U8A/U6A signals and outputs HSYNC on pin 11 (Option D).',
+        anchorPatches: [46, 106],
+      },
+    ],
+    attnScores: ttlSyncAttn.scores,
+    perturbScores: ttlSyncPerturb.scores,
+    roiMask: ttlSyncPerturb.roi,
   },
 ];
 

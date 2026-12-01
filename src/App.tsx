@@ -4,9 +4,11 @@ import {OverviewSection} from './components/OverviewSection';
 import {SalienceExplorer} from './components/SalienceExplorer';
 import {ResultsAndAblations} from './components/ResultsAndAblations';
 import {FailureAnalysis} from './components/FailureAnalysis';
+import {usePersistentLabState} from './hooks/usePersistentLabState';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const labState = usePersistentLabState();
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
@@ -17,7 +19,7 @@ export default function App() {
 
       <main className="flex-1">
         {activeTab === 'overview' && <OverviewSection onNavigate={setActiveTab} />}
-        {activeTab === 'explorer' && <SalienceExplorer />}
+        {activeTab === 'explorer' && <SalienceExplorer labState={labState} />}
         {activeTab === 'results' && <ResultsAndAblations />}
         {activeTab === 'failures' && <FailureAnalysis />}
       </main>

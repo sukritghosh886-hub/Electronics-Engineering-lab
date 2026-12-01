@@ -1,37 +1,64 @@
 import React, {useMemo, useRef, useState} from 'react';
-import {Eye, Layers, RotateCcw, Sparkles, Trash2, Upload} from 'lucide-react';
-import {VISUAL_STIMULI, VisualStimulus} from '../data/researchData';
+import {
+  Check,
+  Eye,
+  Layers,
+  Pencil,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import type {PersistentLabState} from '../hooks/usePersistentLabState';
+import type {VisualStimulus} from '../types/diagrams';
 import {analyzeCircuitImageDataUrl} from '../utils/imagePatchAnalyzer';
 import {
   buildTopKWeights,
   combineSalienceScores,
   computeCreditAssignmentMetrics,
-  ModalityMode,
   SalienceRule,
 } from '../utils/salienceEngine';
 
-type OverlayMode = 'salience' | 'topk' | 'roi';
-const CUSTOM_STIMULUS_ID = 'custom_circuit_upload';
 const MAX_UPLOAD_BYTES = 8 * 1024 * 1024;
 
-export const SalienceExplorer: React.FC = () => {
-  const [stimulusId, setStimulusId] = useState<string>(VISUAL_STIMULI[0].id);
-  const [modalityMode, setModalityMode] = useState<ModalityMode>('vision_only');
-  const [rule, setRule] = useState<SalienceRule>('hybrid');
-  const [topKRatio, setTopKRatio] = useState<number>(0.35);
-  const [temperature, setTemperature] = useState<number>(0.7);
-  const [overlayMode, setOverlayMode] = useState<OverlayMode>('salience');
-  const [occludedPatches, setOccludedPatches] = useState<Set<number>>(new Set());
-  const [hoveredPatch, setHoveredPatch] = useState<number | null>(null);
-  const [activeStep, setActiveStep] = useState<number | null>(null);
-  const [imageError, setImageError] = useState<boolean>(false);
-  const [customStimulus, setCustomStimulus] = useState<VisualStimulus | null>(null);
-  const [customQuestion, setCustomQuestion] = useState<string>(
-    'Analyze the uploaded circuit diagram, identify labeled components and node values, and compute the target electrical quantity.',
+interface SalienceExplorerProps {
+  labState: PersistentLabState;
+}
+
+export const SalienceExplorer: React.FC<SalienceExplorerProps> = ({labState}) => {
+  const {
+    allStimuli,
+    builtInIds,
+    savedOverrideIds,
+    workspace,
+    activeStimulus: stimulus,
+    isSyncing,
+    storageError,
+    dismissStorageError,
+    selectStimulus,
+    updateWorkspace,
+    togglePatchOcclusion,
+    clearOcclusions,
+    setActiveStepForDiagram,
+    createDiagram,
+    updateDiagramMetadata,
+    deleteOrResetDiagram,
+  } = labState;
+
+  const {modalityMode, rule, topKRatio, temperature, overlayMode} = workspace;
+  const occludedPatches = useMemo(
+    () => new Set(workspace.occludedPatchesByDiagram[stimulus.id] ?? []),
+    [workspace.occludedPatchesByDiagram, stimulus.id],
   );
+  const activeStep = workspace.activeStepByDiagram[stimulus.id] ?? null;
+
+  const [hoveredPatch, setHoveredPatch] = useState<number | null>(null);
+  const [imageError, setImageError] = useState<boolean>(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState<boolean>(false);
   const [isAnalyzingUpload, setIsAnalyzingUpload] = useState<boolean>(false);
+  const [isEditingMetadata, setIsEditingMetadata] = useState<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [probeState, setProbeState] = useState<{
     loading: boolean;
@@ -39,15 +66,8 @@ export const SalienceExplorer: React.FC = () => {
     summary: string | null;
   }>({loading: false, mode: null, summary: null});
 
-  const allStimuli: VisualStimulus[] = useMemo(
-    () => (customStimulus ? [customStimulus, ...VISUAL_STIMULI] : VISUAL_STIMULI),
-    [customStimulus],
-  );
-
-  const stimulus: VisualStimulus = useMemo(
-    () => allStimuli.find((s) => s.id === stimulusId) ?? allStimuli[0],
-    [allStimuli, stimulusId],
-  );
+  const isCustomDiagram = !builtInIds.has(stimulus.id);
+  const hasSavedOverride = builtInIds.has(stimulus.id) && savedOverrideIds.has(stimulus.id);
 
   const combinedScores = useMemo(
     () =>
@@ -57,7 +77,7 @@ export const SalienceExplorer: React.FC = () => {
         rule,
         occludedPatches,
       ),
-    [stimulus, rule, occludedPatches],
+    [stimulus.attnScores, stimulus.perturbScores, rule, occludedPatches],
   );
 
   const weights = useMemo(
@@ -94,21 +114,20 @@ export const SalienceExplorer: React.FC = () => {
     if (activeStep === null) return new Set<number>();
     const stepObj = stimulus.reasoningSteps.find((s) => s.step === activeStep);
     return new Set(stepObj?.anchorPatches ?? []);
-  }, [activeStep, stimulus]);
+  }, [activeStep, stimulus.reasoningSteps]);
 
   const handleSelectStimulus = (id: string) => {
-    setStimulusId(id);
-    setOccludedPatches(new Set());
-    setActiveStep(null);
+    selectStimulus(id);
     setImageError(false);
     setUploadError(null);
+    setIsEditingMetadata(false);
     setProbeState({loading: false, mode: null, summary: null});
   };
 
   const processCircuitFile = async (file: File) => {
     setUploadError(null);
     if (!file.type.startsWith('image/')) {
-      setUploadError('Please upload a PNG, JPEG, WEBP, or SVG circuit image.');
+      setUploadError('Please upload a PNG, JPEG, WEBP, or SVG diagram image.');
       return;
     }
     if (file.size > MAX_UPLOAD_BYTES) {
@@ -141,16 +160,23 @@ export const SalienceExplorer: React.FC = () => {
         .slice(0, 6)
         .map((item) => item.idx);
 
-      const cleanTitle = file.name.replace(/\.[^.]+$/, '') || 'Uploaded Circuit Diagram';
+      const cleanTitle =
+        file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() ||
+        'Uploaded Engineering Diagram';
+      const newId = `diagram_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
       const uploaded: VisualStimulus = {
-        id: CUSTOM_STIMULUS_ID,
+        id: newId,
         title: cleanTitle,
-        dataset: 'Custom Circuit Input',
-        subject: 'Uploaded Schematic',
+        dataset: 'Saved User Diagram',
+        subject: 'Custom Circuit / GPU Schematic',
+        description: `Uploaded diagram (${analyzed.foregroundPatchCount} active visual patches extracted across 12×12 spatial grid).`,
+        connections: '',
         imagePath: dataUrl,
-        questionStandard: customQuestion,
+        questionStandard:
+          'Analyze the diagram, identify labeled components and connections, and compute the target electrical or architectural quantity.',
         questionVisionOnly:
-          '[Vision-Only Protocol] Uploaded circuit diagram evaluated directly from visual patch strokes and labels.',
+          '[Vision-Only Protocol] Uploaded diagram evaluated directly from visual patch strokes and labels.',
         options: [],
         goldAnswer: 'User Input (Open Evaluation)',
         reasoningSteps: [
@@ -163,13 +189,15 @@ export const SalienceExplorer: React.FC = () => {
           {
             step: 2,
             label: 'Filter Top-K Salient Components',
-            detail: 'Concentrates KL & projector alignment onto dense resistor/source annotations while pruning empty margins.',
+            detail:
+              'Concentrates KL & projector alignment onto dense component labels while pruning empty margins.',
             anchorPatches: topIndices.slice(2, 4),
           },
           {
             step: 3,
             label: 'Verify Occlusion Sensitivity',
-            detail: 'Click highlighted circuit patches to test perturbation drop and shortcut risk.',
+            detail:
+              'Click highlighted patches to test perturbation drop and modality-shortcut risk.',
             anchorPatches: topIndices.slice(4, 6),
           },
         ],
@@ -178,11 +206,9 @@ export const SalienceExplorer: React.FC = () => {
         roiMask: analyzed.roiMask,
       };
 
-      setCustomStimulus(uploaded);
-      setStimulusId(CUSTOM_STIMULUS_ID);
-      setOccludedPatches(new Set());
-      setActiveStep(null);
+      await createDiagram(uploaded);
       setImageError(false);
+      setIsEditingMetadata(false);
       setProbeState({loading: false, mode: null, summary: null});
     } catch {
       setUploadError('Unable to decode the selected image file.');
@@ -199,37 +225,13 @@ export const SalienceExplorer: React.FC = () => {
     e.target.value = '';
   };
 
-  const handleRemoveUpload = () => {
-    setCustomStimulus(null);
-    if (stimulusId === CUSTOM_STIMULUS_ID) {
-      setStimulusId(VISUAL_STIMULI[0].id);
-    }
-    setOccludedPatches(new Set());
-    setActiveStep(null);
-    setUploadError(null);
-    setProbeState({loading: false, mode: null, summary: null});
-  };
-
-  const togglePatchOcclusion = (idx: number) => {
-    setOccludedPatches((prev) => {
-      const next = new Set(prev);
-      if (next.has(idx)) {
-        next.delete(idx);
-      } else {
-        next.add(idx);
-      }
-      return next;
-    });
-  };
-
   const handleRunProbe = async () => {
     setProbeState({loading: true, mode: null, summary: null});
-    const isCustom = stimulus.id === CUSTOM_STIMULUS_ID;
-    const effectiveQuestion = isCustom
-      ? customQuestion
-      : modalityMode === 'vision_only'
+    const effectiveQuestion =
+      modalityMode === 'vision_only'
         ? stimulus.questionVisionOnly
         : stimulus.questionStandard;
+    const isDataUrl = stimulus.imagePath.startsWith('data:image/');
 
     try {
       const res = await fetch('/api/probe', {
@@ -238,8 +240,8 @@ export const SalienceExplorer: React.FC = () => {
         body: JSON.stringify({
           stimulusTitle: stimulus.title,
           question: effectiveQuestion,
-          imagePath: isCustom ? undefined : stimulus.imagePath,
-          imageDataUrl: isCustom ? stimulus.imagePath : undefined,
+          imagePath: isDataUrl ? undefined : stimulus.imagePath,
+          imageDataUrl: isDataUrl ? stimulus.imagePath : undefined,
           occludedCount: occludedPatches.size,
           modalityMode,
           topKRatio,
@@ -287,6 +289,12 @@ export const SalienceExplorer: React.FC = () => {
             <span>Asymmetric Split Console</span>
             <span aria-hidden="true">·</span>
             <span>12×12 Visual Token Grid (144 Patches)</span>
+            {isSyncing && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-blue-700">Saving changes...</span>
+              </>
+            )}
           </div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
             Visual-Token Salience & Occlusion Explorer
@@ -298,17 +306,34 @@ export const SalienceExplorer: React.FC = () => {
         </p>
       </div>
 
+      {storageError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-4 rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
+        >
+          <span>{storageError}</span>
+          <button
+            type="button"
+            onClick={dismissStorageError}
+            aria-label="Dismiss storage notice"
+            className="text-amber-700 hover:text-amber-950 p-1"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {/* Asymmetric Split Console: 340px Parameter Rail + Flex-1 Stage */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Control & Parameter Column */}
         <aside className="lg:col-span-4 xl:col-span-3 border border-slate-200 bg-white rounded-lg p-5 space-y-5">
-          {/* Upload Custom Circuit Diagram */}
+          {/* Upload Custom Circuit / GPU Diagram */}
           <div className="space-y-2">
             <label
               htmlFor="circuit-upload-input"
               className="block text-xs font-semibold text-slate-700"
             >
-              Upload Circuit Diagram
+              Upload Circuit / GPU Diagram
             </label>
             <input
               ref={fileInputRef}
@@ -344,15 +369,11 @@ export const SalienceExplorer: React.FC = () => {
               >
                 <Upload className="h-3.5 w-3.5 text-blue-600" aria-hidden="true" />
                 <span>
-                  {isAnalyzingUpload
-                    ? 'Extracting Patches...'
-                    : customStimulus
-                      ? 'Replace Circuit Image'
-                      : 'Choose Circuit Image'}
+                  {isAnalyzingUpload ? 'Extracting Patches...' : 'Add Diagram Image'}
                 </span>
               </button>
               <p className="mt-1.5 text-[11px] text-slate-500">
-                PNG, JPG, WEBP, or SVG (drop or browse)
+                PNG, JPG, WEBP, or SVG · Auto-saved
               </p>
             </div>
             {uploadError && (
@@ -364,13 +385,18 @@ export const SalienceExplorer: React.FC = () => {
 
           {/* Stimulus Selection */}
           <div className="space-y-2 border-t border-slate-100 pt-4">
-            <span className="block text-xs font-semibold text-slate-700">
-              Benchmark Stimulus
-            </span>
-            <div className="grid grid-cols-1 gap-1.5">
+            <div className="flex items-center justify-between">
+              <span className="block text-xs font-semibold text-slate-700">
+                Benchmark Stimulus
+              </span>
+              <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                {allStimuli.length} saved
+              </span>
+            </div>
+            <div className="grid grid-cols-1 gap-1.5 max-h-[340px] overflow-y-auto pr-0.5">
               {allStimuli.map((item) => {
                 const active = item.id === stimulus.id;
-                const isCustom = item.id === CUSTOM_STIMULUS_ID;
+                const isCustom = !builtInIds.has(item.id);
                 return (
                   <div key={item.id} className="flex items-stretch gap-1">
                     <button
@@ -390,8 +416,8 @@ export const SalienceExplorer: React.FC = () => {
                     {isCustom && (
                       <button
                         type="button"
-                        onClick={handleRemoveUpload}
-                        aria-label={`Remove uploaded diagram ${item.title}`}
+                        onClick={() => void deleteOrResetDiagram(item.id)}
+                        aria-label={`Delete diagram ${item.title}`}
                         className="px-2.5 rounded-md border border-slate-200 bg-white text-slate-500 hover:text-rose-700 hover:border-rose-200 transition-colors"
                       >
                         <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -411,7 +437,7 @@ export const SalienceExplorer: React.FC = () => {
             <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-md">
               <button
                 type="button"
-                onClick={() => setModalityMode('standard')}
+                onClick={() => updateWorkspace({modalityMode: 'standard'})}
                 className={`px-2.5 py-1.5 text-xs font-medium rounded whitespace-nowrap transition-colors ${
                   modalityMode === 'standard'
                     ? 'bg-white text-slate-900 shadow-xs'
@@ -422,7 +448,7 @@ export const SalienceExplorer: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setModalityMode('vision_only')}
+                onClick={() => updateWorkspace({modalityMode: 'vision_only'})}
                 className={`px-2.5 py-1.5 text-xs font-medium rounded whitespace-nowrap transition-colors ${
                   modalityMode === 'vision_only'
                     ? 'bg-white text-slate-900 shadow-xs'
@@ -445,7 +471,9 @@ export const SalienceExplorer: React.FC = () => {
             <select
               id="salience-rule-select"
               value={rule}
-              onChange={(e) => setRule(e.target.value as SalienceRule)}
+              onChange={(e) =>
+                updateWorkspace({rule: e.target.value as SalienceRule})
+              }
               className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 focus:border-blue-600 focus:outline-none"
             >
               <option value="hybrid">Hybrid (0.5 Attn + 0.5 Perturb)</option>
@@ -474,7 +502,7 @@ export const SalienceExplorer: React.FC = () => {
                 step={0.05}
                 value={rule === 'uniform' ? 1.0 : topKRatio}
                 disabled={rule === 'uniform'}
-                onChange={(e) => setTopKRatio(Number(e.target.value))}
+                onChange={(e) => updateWorkspace({topKRatio: Number(e.target.value)})}
                 className="w-full accent-blue-600 disabled:opacity-40"
               />
             </div>
@@ -496,7 +524,7 @@ export const SalienceExplorer: React.FC = () => {
                 step={0.1}
                 value={rule === 'uniform' ? 1.0 : temperature}
                 disabled={rule === 'uniform'}
-                onChange={(e) => setTemperature(Number(e.target.value))}
+                onChange={(e) => updateWorkspace({temperature: Number(e.target.value)})}
                 className="w-full accent-blue-600 disabled:opacity-40"
               />
             </div>
@@ -516,7 +544,7 @@ export const SalienceExplorer: React.FC = () => {
                 <button
                   key={opt.id}
                   type="button"
-                  onClick={() => setOverlayMode(opt.id)}
+                  onClick={() => updateWorkspace({overlayMode: opt.id})}
                   className={`px-2 py-1 text-[11px] font-medium rounded whitespace-nowrap transition-colors ${
                     overlayMode === opt.id
                       ? 'bg-white text-slate-900 shadow-xs'
@@ -542,10 +570,7 @@ export const SalienceExplorer: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setOccludedPatches(new Set());
-                setActiveStep(null);
-              }}
+              onClick={() => clearOcclusions(stimulus.id)}
               disabled={occludedPatches.size === 0 && activeStep === null}
               className="inline-flex items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50 disabled:opacity-40"
             >
@@ -558,44 +583,183 @@ export const SalienceExplorer: React.FC = () => {
         {/* Main Viewport Stage + Credit Assignment Telemetry */}
         <div className="lg:col-span-8 xl:col-span-9 space-y-6">
           <div className="border border-slate-200 bg-white rounded-lg p-5 space-y-4">
-            {/* Stimulus Prompt Strip */}
-            <div className="flex flex-col gap-2 border-b border-slate-100 pb-3">
-              <div className="text-xs font-mono text-slate-500">
-                {stimulus.dataset} ·{' '}
-                {stimulus.id === CUSTOM_STIMULUS_ID ? (
-                  <span className="text-blue-700 font-semibold">
-                    Live Pixel Salience Extraction (12×12 Grid)
-                  </span>
-                ) : (
-                  <>
-                    Gold Answer:{' '}
-                    <span className="text-slate-900 font-semibold">{stimulus.goldAnswer}</span>
-                  </>
-                )}
-              </div>
-              {stimulus.id === CUSTOM_STIMULUS_ID ? (
-                <div className="space-y-1">
-                  <label
-                    htmlFor="custom-circuit-question"
-                    className="block text-[11px] font-medium text-slate-600"
+            {/* Stimulus Prompt Strip + Edit Diagram Metadata Toggle */}
+            <div className="flex flex-col gap-2.5 border-b border-slate-100 pb-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs font-mono text-slate-500">
+                  {stimulus.dataset} · {stimulus.subject} ·{' '}
+                  {isCustomDiagram ? (
+                    <span className="text-blue-700 font-semibold">
+                      Persisted Custom Diagram
+                    </span>
+                  ) : (
+                    <>
+                      Gold Answer:{' '}
+                      <span className="text-slate-900 font-semibold">
+                        {stimulus.goldAnswer}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {hasSavedOverride && (
+                    <button
+                      type="button"
+                      onClick={() => void deleteOrResetDiagram(stimulus.id)}
+                      className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50 whitespace-nowrap"
+                    >
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      <span>Reset Default</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingMetadata((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 rounded border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition-colors ${
+                      isEditingMetadata
+                        ? 'border-blue-600 bg-blue-50 text-blue-700'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
                   >
-                    Circuit Reasoning Prompt
-                  </label>
-                  <input
-                    id="custom-circuit-question"
-                    type="text"
-                    value={customQuestion}
-                    onChange={(e) => setCustomQuestion(e.target.value)}
-                    placeholder="Enter question for the uploaded circuit diagram..."
-                    className="w-full rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-800 focus:border-blue-600 focus:outline-none"
-                  />
+                    {isEditingMetadata ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Done Editing</span>
+                      </>
+                    ) : (
+                      <>
+                        <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Edit Metadata</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              {isEditingMetadata ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-md border border-slate-200 bg-slate-50/70 p-4">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="diagram-title-input"
+                      className="block text-[11px] font-semibold text-slate-700"
+                    >
+                      Diagram Title
+                    </label>
+                    <input
+                      id="diagram-title-input"
+                      type="text"
+                      value={stimulus.title}
+                      onChange={(e) =>
+                        updateDiagramMetadata(stimulus.id, {title: e.target.value})
+                      }
+                      className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="diagram-subject-input"
+                      className="block text-[11px] font-semibold text-slate-700"
+                    >
+                      Subject / Category
+                    </label>
+                    <input
+                      id="diagram-subject-input"
+                      type="text"
+                      value={stimulus.subject}
+                      onChange={(e) =>
+                        updateDiagramMetadata(stimulus.id, {subject: e.target.value})
+                      }
+                      className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="md:col-span-2 space-y-1">
+                    <label
+                      htmlFor="diagram-connections-input"
+                      className="block text-[11px] font-semibold text-slate-700"
+                    >
+                      Connections & Signal Topology
+                    </label>
+                    <input
+                      id="diagram-connections-input"
+                      type="text"
+                      value={stimulus.connections ?? ''}
+                      onChange={(e) =>
+                        updateDiagramMetadata(stimulus.id, {connections: e.target.value})
+                      }
+                      placeholder="e.g., Host → Input Assembler → 8× SM (SP/TF/L1) ↔ 6× (L2/FB)"
+                      className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-mono text-slate-900 focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="md:col-span-2 space-y-1">
+                    <label
+                      htmlFor="diagram-description-input"
+                      className="block text-[11px] font-semibold text-slate-700"
+                    >
+                      Description & Architectural Notes
+                    </label>
+                    <textarea
+                      id="diagram-description-input"
+                      rows={2}
+                      value={stimulus.description ?? ''}
+                      onChange={(e) =>
+                        updateDiagramMetadata(stimulus.id, {description: e.target.value})
+                      }
+                      placeholder="Describe key blocks, component values, or architecture behavior..."
+                      className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="md:col-span-2 space-y-1">
+                    <label
+                      htmlFor="diagram-prompt-input"
+                      className="block text-[11px] font-semibold text-slate-700"
+                    >
+                      {modalityMode === 'vision_only'
+                        ? 'Vision-Only Prompt'
+                        : 'Standard Reasoning Prompt'}
+                    </label>
+                    <textarea
+                      id="diagram-prompt-input"
+                      rows={2}
+                      value={
+                        modalityMode === 'vision_only'
+                          ? stimulus.questionVisionOnly
+                          : stimulus.questionStandard
+                      }
+                      onChange={(e) =>
+                        updateDiagramMetadata(
+                          stimulus.id,
+                          modalityMode === 'vision_only'
+                            ? {questionVisionOnly: e.target.value}
+                            : {questionStandard: e.target.value},
+                        )
+                      }
+                      className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
                 </div>
               ) : (
-                <p className="text-sm text-slate-800">
-                  {modalityMode === 'vision_only'
-                    ? stimulus.questionVisionOnly
-                    : stimulus.questionStandard}
-                </p>
+                <div className="space-y-1.5">
+                  <p className="text-sm text-slate-800">
+                    {modalityMode === 'vision_only'
+                      ? stimulus.questionVisionOnly
+                      : stimulus.questionStandard}
+                  </p>
+                  {(stimulus.description || stimulus.connections) && (
+                    <div className="text-xs text-slate-600 space-y-0.5">
+                      {stimulus.description && <p>{stimulus.description}</p>}
+                      {stimulus.connections && (
+                        <p className="font-mono text-[11px] text-slate-500">
+                          Connections: {stimulus.connections}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
 
@@ -610,7 +774,7 @@ export const SalienceExplorer: React.FC = () => {
                   {!imageError ? (
                     <img
                       src={stimulus.imagePath}
-                      alt={`${stimulus.title} visual reasoning benchmark diagram`}
+                      alt={`${stimulus.title} visual reasoning diagram`}
                       referrerPolicy="no-referrer"
                       onError={() => setImageError(true)}
                       className="h-full w-full object-contain bg-white"
@@ -645,7 +809,10 @@ export const SalienceExplorer: React.FC = () => {
                           backgroundColor: 'rgba(15, 23, 42, 0.72)',
                         };
                       } else if (overlayMode === 'salience') {
-                        const alpha = rule === 'uniform' ? 0.14 : Math.min(0.68, (w / maxWeight) * 0.65);
+                        const alpha =
+                          rule === 'uniform'
+                            ? 0.14
+                            : Math.min(0.68, (w / maxWeight) * 0.65);
                         bgStyle = {
                           backgroundColor:
                             rule === 'uniform'
@@ -672,7 +839,7 @@ export const SalienceExplorer: React.FC = () => {
                         <button
                           key={idx}
                           type="button"
-                          onClick={() => togglePatchOcclusion(idx)}
+                          onClick={() => togglePatchOcclusion(stimulus.id, idx)}
                           onMouseEnter={() => setHoveredPatch(idx)}
                           onMouseLeave={() => setHoveredPatch(null)}
                           aria-label={`Patch row ${r} col ${c}, weight ${(w * 100).toFixed(2)} percent${
@@ -693,7 +860,8 @@ export const SalienceExplorer: React.FC = () => {
                   {hoveredInfo ? (
                     <>
                       <span>
-                        Patch ({hoveredInfo.row}, {hoveredInfo.col}) · Attn {hoveredInfo.attn.toFixed(2)} · Perturb{' '}
+                        Patch ({hoveredInfo.row}, {hoveredInfo.col}) · Attn{' '}
+                        {hoveredInfo.attn.toFixed(2)} · Perturb{' '}
                         {hoveredInfo.perturb.toFixed(2)}
                       </span>
                       <span>
@@ -833,14 +1001,55 @@ export const SalienceExplorer: React.FC = () => {
                     Grounded Reasoning Steps (Click to Highlight Patches)
                   </h3>
                   <div className="space-y-2">
-                    {stimulus.reasoningSteps.map((st) => {
+                    {stimulus.reasoningSteps.map((st, stepIdx) => {
                       const selected = activeStep === st.step;
+                      if (isEditingMetadata) {
+                        return (
+                          <div
+                            key={st.step}
+                            className="rounded border border-slate-200 bg-slate-50/60 p-2.5 space-y-1.5"
+                          >
+                            <input
+                              type="text"
+                              aria-label={`Step ${st.step} label`}
+                              value={st.label}
+                              onChange={(e) => {
+                                const nextSteps = stimulus.reasoningSteps.map((row, idx) =>
+                                  idx === stepIdx ? {...row, label: e.target.value} : row,
+                                );
+                                updateDiagramMetadata(stimulus.id, {
+                                  reasoningSteps: nextSteps,
+                                });
+                              }}
+                              className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-900 focus:border-blue-600 focus:outline-none"
+                            />
+                            <textarea
+                              rows={2}
+                              aria-label={`Step ${st.step} detail`}
+                              value={st.detail}
+                              onChange={(e) => {
+                                const nextSteps = stimulus.reasoningSteps.map((row, idx) =>
+                                  idx === stepIdx ? {...row, detail: e.target.value} : row,
+                                );
+                                updateDiagramMetadata(stimulus.id, {
+                                  reasoningSteps: nextSteps,
+                                });
+                              }}
+                              className="w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700 focus:border-blue-600 focus:outline-none"
+                            />
+                          </div>
+                        );
+                      }
+
                       return (
                         <button
                           key={st.step}
                           type="button"
                           onClick={() =>
-                            setActiveStep((prev) => (prev === st.step ? null : st.step))
+                            setActiveStepForDiagram(
+                              stimulus.id,
+                              selected ? null : st.step,
+                            )
                           }
                           className={`w-full text-left rounded border p-2.5 transition-colors ${
                             selected
