@@ -1,0 +1,9 @@
+name = "electronics-engineering-lab"
+pages_build_output_dir = "./dist"
+compatibility_date = "2025-03-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "electronics-engineering-lab"
+database_id = "c98cd2d6-9755-4972-b8d4-85602c99aa29"
+migrations_dir = "./migrations"

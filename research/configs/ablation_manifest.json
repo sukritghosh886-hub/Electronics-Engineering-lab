@@ -1,0 +1,274 @@
+{
+  "ablation_a_salience_rule": [
+    {
+      "name": "rule_uniform",
+      "seed": 42,
+      "salience_rule": "uniform",
+      "top_k_ratio": 1.0,
+      "temperature": 1.0,
+      "max_steps": 2000
+    },
+    {
+      "name": "rule_attention",
+      "seed": 42,
+      "salience_rule": "attention",
+      "top_k_ratio": 0.35,
+      "temperature": 0.7,
+      "max_steps": 2000
+    },
+    {
+      "name": "rule_perturbation",
+      "seed": 42,
+      "salience_rule": "perturbation",
+      "top_k_ratio": 0.35,
+      "temperature": 0.7,
+      "max_steps": 2000
+    },
+    {
+      "name": "rule_hybrid",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.35,
+      "temperature": 0.7,
+      "max_steps": 2000
+    }
+  ],
+  "ablation_b_topk_temperature": [
+    {
+      "name": "topk_15_tau_0.3",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.15,
+      "temperature": 0.3,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_15_tau_0.7",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.15,
+      "temperature": 0.7,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_15_tau_1.2",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.15,
+      "temperature": 1.2,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_25_tau_0.3",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.25,
+      "temperature": 0.3,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_25_tau_0.7",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.25,
+      "temperature": 0.7,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_25_tau_1.2",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.25,
+      "temperature": 1.2,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_35_tau_0.3",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.35,
+      "temperature": 0.3,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_35_tau_0.7",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.35,
+      "temperature": 0.7,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_35_tau_1.2",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.35,
+      "temperature": 1.2,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_50_tau_0.3",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.5,
+      "temperature": 0.3,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_50_tau_0.7",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.5,
+      "temperature": 0.7,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_50_tau_1.2",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.5,
+      "temperature": 1.2,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_75_tau_0.3",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.75,
+      "temperature": 0.3,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_75_tau_0.7",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.75,
+      "temperature": 0.7,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_75_tau_1.2",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.75,
+      "temperature": 1.2,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_100_tau_0.3",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 1.0,
+      "temperature": 0.3,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_100_tau_0.7",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 1.0,
+      "temperature": 0.7,
+      "max_steps": 2000
+    },
+    {
+      "name": "topk_100_tau_1.2",
+      "seed": 42,
+      "salience_rule": "hybrid",
+      "top_k_ratio": 1.0,
+      "temperature": 1.2,
+      "max_steps": 2000
+    }
+  ],
+  "ablation_c_training_budget": [
+    {
+      "name": "uniform_kd_steps_250",
+      "seed": 42,
+      "mode": "uniform_kd",
+      "salience_rule": "uniform",
+      "top_k_ratio": 1.0,
+      "temperature": 1.0,
+      "max_steps": 250
+    },
+    {
+      "name": "salient_kd_steps_250",
+      "seed": 42,
+      "mode": "salient_kd",
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.35,
+      "temperature": 0.7,
+      "max_steps": 250
+    },
+    {
+      "name": "uniform_kd_steps_500",
+      "seed": 42,
+      "mode": "uniform_kd",
+      "salience_rule": "uniform",
+      "top_k_ratio": 1.0,
+      "temperature": 1.0,
+      "max_steps": 500
+    },
+    {
+      "name": "salient_kd_steps_500",
+      "seed": 42,
+      "mode": "salient_kd",
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.35,
+      "temperature": 0.7,
+      "max_steps": 500
+    },
+    {
+      "name": "uniform_kd_steps_1000",
+      "seed": 42,
+      "mode": "uniform_kd",
+      "salience_rule": "uniform",
+      "top_k_ratio": 1.0,
+      "temperature": 1.0,
+      "max_steps": 1000
+    },
+    {
+      "name": "salient_kd_steps_1000",
+      "seed": 42,
+      "mode": "salient_kd",
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.35,
+      "temperature": 0.7,
+      "max_steps": 1000
+    },
+    {
+      "name": "uniform_kd_steps_2000",
+      "seed": 42,
+      "mode": "uniform_kd",
+      "salience_rule": "uniform",
+      "top_k_ratio": 1.0,
+      "temperature": 1.0,
+      "max_steps": 2000
+    },
+    {
+      "name": "salient_kd_steps_2000",
+      "seed": 42,
+      "mode": "salient_kd",
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.35,
+      "temperature": 0.7,
+      "max_steps": 2000
+    },
+    {
+      "name": "uniform_kd_steps_4000",
+      "seed": 42,
+      "mode": "uniform_kd",
+      "salience_rule": "uniform",
+      "top_k_ratio": 1.0,
+      "temperature": 1.0,
+      "max_steps": 4000
+    },
+    {
+      "name": "salient_kd_steps_4000",
+      "seed": 42,
+      "mode": "salient_kd",
+      "salience_rule": "hybrid",
+      "top_k_ratio": 0.35,
+      "temperature": 0.7,
+      "max_steps": 4000
+    }
+  ]
+}

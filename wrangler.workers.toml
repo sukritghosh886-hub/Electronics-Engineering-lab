@@ -1,0 +1,14 @@
+name = "electronics-engineering-lab-worker"
+main = "./src/worker.ts"
+compatibility_date = "2025-03-01"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "electronics-engineering-lab"
+database_id = "c98cd2d6-9755-4972-b8d4-85602c99aa29"
+migrations_dir = "./migrations"

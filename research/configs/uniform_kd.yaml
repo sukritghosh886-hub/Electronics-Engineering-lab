@@ -1,0 +1,16 @@
+inherit: "base_config.yaml"
+experiment_name: "uniform_kd_baseline"
+
+training:
+  output_dir: "checkpoints/uniform_kd"
+
+distillation:
+  salience_rule: "uniform"
+  attn_weight: 0.0
+  perturb_weight: 0.0
+  top_k_ratio: 1.0
+  temperature: 1.0
+  kd_temperature: 2.0
+  alpha_kd: 0.7
+  alpha_ce: 0.3
+  visual_align_beta: 0.25

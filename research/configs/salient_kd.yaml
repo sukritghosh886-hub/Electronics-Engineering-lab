@@ -1,0 +1,16 @@
+inherit: "base_config.yaml"
+experiment_name: "salient_token_kd_proposed"
+
+training:
+  output_dir: "checkpoints/salient_token_kd"
+
+distillation:
+  salience_rule: "hybrid"
+  attn_weight: 0.5
+  perturb_weight: 0.5
+  top_k_ratio: 0.35
+  temperature: 0.7
+  kd_temperature: 2.0
+  alpha_kd: 0.7
+  alpha_ce: 0.3
+  visual_align_beta: 0.25
